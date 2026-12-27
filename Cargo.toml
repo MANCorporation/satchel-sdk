@@ -1,11 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/satchel-format"]
+members = ["crates/satchel-format", "crates/satchel", "crates/satchel-build", "crates/satchel-cli"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 publish = false
+license = "MIT"
 
 [profile.release]
 lto = "thin"

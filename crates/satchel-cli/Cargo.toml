@@ -1,0 +1,16 @@
+[package]
+name = "satchel-cli"
+description = "The satchel command: new, run, build, install"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "satchel"
+path = "src/main.rs"
+
+[dependencies]
+satchel-format = { path = "../satchel-format" }
+satchel-build = { path = "../satchel-build" }
+serde_json = "1"

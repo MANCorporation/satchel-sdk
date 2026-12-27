@@ -1,0 +1,21 @@
+[package]
+name = "satchel"
+description = "Makes apps for MAN: permissions, files, notifications, the web and windows"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# satchel::web, a small client for websites and web services
+web = ["dep:ureq"]
+# satchel::ui, windows in MAN's look
+ui = ["dep:gtk", "dep:adw"]
+
+[dependencies]
+serde_json = "1"
+rustix = { version = "1", features = ["net"] }
+ureq = { version = "3", features = ["json"], optional = true }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_16"], optional = true }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_6"], optional = true }

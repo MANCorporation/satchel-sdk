@@ -6,6 +6,8 @@
 //!
 //! - style classes for any widget: `glass` (a navy tile), `glass-clear`, `glass-accent`,
 //!   `glass-pill`, and `glass-press` for things that give way when pressed;
+//! - on a [`super::Canvas`] the class `glass-frost`, which blurs and bends whatever lies
+//!   below it there;
 //! - [`Pane`], which really blurs and bends what lies behind it.
 //!
 //! When the user turns Glass Effects off, both become solid navy by themselves.
@@ -32,8 +34,24 @@ const CSS: &str = "
 .glass-press { transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 200ms ease-out; }
 .glass-press:hover { background-color: rgb(44 56 88 / 92%); }
 .glass-press:active { transform: scale(0.96, 0.93); transition: transform 90ms ease-out; }
-glasspane { color: white; }
+glasspane, .glass-frost { color: white; }
 ";
+
+/// Navy Glass for the whole window, where the desktop does not bring its own.
+const NAVY: &str = "
+window.background { background: linear-gradient(165deg, #22304f, #141f3a 60%, #1a2747); color: #eaf0ff; }
+headerbar { background: transparent; box-shadow: none; }
+button:not(:checked):not(.suggested-action):not(.destructive-action):not(.flat):not(.glass):not(.glass-clear):not(.glass-accent) { background-color: rgb(255 255 255 / 10%); box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), inset 1px 0 0 rgb(255 90 110 / 10%), inset -1px 0 0 rgb(90 150 255 / 14%); }
+button { transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 200ms ease-out; }
+button:active { transform: scale(0.96, 0.94); transition: transform 90ms ease-out; }
+entry, spinbutton, .card, .boxed-list { background-color: rgb(255 255 255 / 8%); }
+popover > contents, dialog.background, .dialog { background-color: #1c2948; }
+";
+
+/// Does MAN's own glass style this app?
+pub(super) fn on_man() -> bool {
+    std::fs::read_to_string(glib::user_config_dir().join("gtk-4.0/gtk.css")).is_ok_and(|c| c.contains("MAN Glass: begin"))
+}
 
 /// Adds the style classes. `ui::run` and `Design` do it by themselves.
 pub fn install() {
@@ -42,7 +60,11 @@ pub fn install() {
         return;
     }
     let p = gtk::CssProvider::new();
-    p.load_from_string(CSS);
+    let man = on_man();
+    p.load_from_string(&if man { CSS.to_owned() } else { format!("{NAVY}{CSS}") });
+    if !man {
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+    }
     if let Some(d) = gdk::Display::default() {
         gtk::style_context_add_provider_for_display(&d, &p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     }
@@ -58,6 +80,54 @@ pub fn on() -> bool {
         ON.set(Some(on));
         on
     })
+}
+
+fn color(r: u8, g: u8, b: u8, a: f32) -> gdk::RGBA {
+    gdk::RGBA::new(r as f32 / 255., g as f32 / 255., b as f32 / 255., a)
+}
+
+/// Draws a pane of glass at `area` over what `behind` draws.
+pub(super) fn draw(s: &gtk::Snapshot, area: graphene::Rect, radius: f32, frost: f64, behind: impl Fn(&gtk::Snapshot)) {
+    if area.width() <= 1. || area.height() <= 1. {
+        return;
+    }
+    let radius = radius.min(area.width() / 2.).min(area.height() / 2.);
+    let shape = gsk::RoundedRect::from_rect(area, radius);
+    let glass = on();
+    s.append_outset_shadow(&shape, &color(0, 0, 0, 0.32), 0., 8., 0., 26.);
+    s.push_rounded_clip(&shape);
+    if glass {
+        // The rim is a lens: what is behind it looks nearer and only softly frosted.
+        let (cx, cy) = (area.x() + area.width() / 2., area.y() + area.height() / 2.);
+        s.save();
+        s.translate(&graphene::Point::new(cx, cy));
+        s.scale(1.09, 1.09);
+        s.translate(&graphene::Point::new(-cx, -cy));
+        s.push_blur(frost / 5.);
+        behind(s);
+        s.pop();
+        s.restore();
+        let rim = (radius * 0.42).clamp(4., 12.);
+        let inside = graphene::Rect::new(area.x() + rim, area.y() + rim, (area.width() - 2. * rim).max(1.), (area.height() - 2. * rim).max(1.));
+        s.push_rounded_clip(&gsk::RoundedRect::from_rect(inside, (radius - rim).max(0.)));
+        s.push_blur(frost);
+        behind(s);
+        s.pop();
+        s.pop();
+    }
+    s.append_color(&if glass { color(14, 22, 40, 0.46) } else { color(26, 34, 54, 1.) }, &area);
+    let stop = |o, a| gsk::ColorStop::new(o, color(255, 255, 255, a));
+    let at = |y| graphene::Point::new(area.x(), area.y() + y);
+    s.append_linear_gradient(&area, &at(0.), &at(area.height()), &[stop(0., 0.15), stop(0.35, 0.05), stop(1., 0.)]);
+    s.pop();
+    // Red bends more than blue: a thin coloured fringe left and right.
+    if glass {
+        s.append_inset_shadow(&shape, &color(255, 90, 110, 0.30), 1.5, 0., 0., 1.5);
+        s.append_inset_shadow(&shape, &color(90, 150, 255, 0.36), -1.5, 0., 0., 1.5);
+    }
+    s.append_inset_shadow(&shape, &color(255, 255, 255, 0.42), 0., 1., 0., 0.);
+    let edge = color(255, 255, 255, 0.16);
+    s.append_border(&shape, &[1.; 4], &[edge; 4]);
 }
 
 mod imp {
@@ -131,10 +201,6 @@ mod imp {
         }
     }
 
-    fn color(r: u8, g: u8, b: u8, a: f32) -> gdk::RGBA {
-        gdk::RGBA::new(r as f32 / 255., g as f32 / 255., b as f32 / 255., a)
-    }
-
     impl WidgetImpl for Pane {
         fn snapshot(&self, s: &gtk::Snapshot) {
             let me = self.obj();
@@ -143,44 +209,12 @@ mod imp {
                 me.snapshot_child(b, s);
             }
             let Some(content) = content else { return };
-            if let Some(area) = content.compute_bounds(&*me).filter(|a| a.width() > 1. && a.height() > 1.) {
-                let radius = (self.radius.get() as f32).min(area.width() / 2.).min(area.height() / 2.);
-                let shape = gsk::RoundedRect::from_rect(area, radius);
-                let glass = super::on();
-                s.append_outset_shadow(&shape, &color(0, 0, 0, 0.32), 0., 8., 0., 26.);
-                s.push_rounded_clip(&shape);
-                if let (true, Some(b)) = (glass, &behind) {
-                    // The rim is a lens: what is behind it looks nearer and only softly frosted.
-                    let (cx, cy) = (area.x() + area.width() / 2., area.y() + area.height() / 2.);
-                    s.save();
-                    s.translate(&graphene::Point::new(cx, cy));
-                    s.scale(1.09, 1.09);
-                    s.translate(&graphene::Point::new(-cx, -cy));
-                    s.push_blur(self.frost.get() as f64 / 5.);
-                    me.snapshot_child(b, s);
-                    s.pop();
-                    s.restore();
-                    let rim = (radius * 0.42).clamp(4., 12.);
-                    let inside = graphene::Rect::new(area.x() + rim, area.y() + rim, (area.width() - 2. * rim).max(1.), (area.height() - 2. * rim).max(1.));
-                    s.push_rounded_clip(&gsk::RoundedRect::from_rect(inside, (radius - rim).max(0.)));
-                    s.push_blur(self.frost.get() as f64);
-                    me.snapshot_child(b, s);
-                    s.pop();
-                    s.pop();
-                }
-                s.append_color(&if glass { color(14, 22, 40, 0.46) } else { color(26, 34, 54, 1.) }, &area);
-                let stop = |o, a| gsk::ColorStop::new(o, color(255, 255, 255, a));
-                let at = |y| graphene::Point::new(area.x(), area.y() + y);
-                s.append_linear_gradient(&area, &at(0.), &at(area.height() * 0.5), &[stop(0., 0.16), stop(1., 0.)]);
-                s.pop();
-                // Red bends more than blue: a thin coloured fringe left and right.
-                if glass {
-                    s.append_inset_shadow(&shape, &color(255, 90, 110, 0.30), 1.5, 0., 0., 1.5);
-                    s.append_inset_shadow(&shape, &color(90, 150, 255, 0.36), -1.5, 0., 0., 1.5);
-                }
-                s.append_inset_shadow(&shape, &color(255, 255, 255, 0.42), 0., 1., 0., 0.);
-                let edge = color(255, 255, 255, 0.16);
-                s.append_border(&shape, &[1.; 4], &[edge; 4]);
+            if let Some(area) = content.compute_bounds(&*me) {
+                super::draw(s, area, self.radius.get() as f32, self.frost.get() as f64, |s| {
+                    if let Some(b) = &behind {
+                        me.snapshot_child(b, s);
+                    }
+                });
             }
             me.snapshot_child(&content, s);
         }

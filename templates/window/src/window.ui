@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <object class="SatchelCanvas" id="content">
+    <property name="design-width">480</property>
+    <property name="design-height">360</property>
+    <child>
+      <object class="GtkLabel" id="title">
+        <property name="label">@NAME@</property>
+        <style>
+          <class name="title-1"/>
+        </style>
+        <layout>
+          <property name="x">40</property>
+          <property name="y">110</property>
+          <property name="width">400</property>
+          <property name="height">48</property>
+          <property name="anchor-h">2</property>
+          <property name="anchor-v">3</property>
+        </layout>
+      </object>
+    </child>
+    <child>
+      <object class="GtkButton" id="hello">
+        <property name="label">Say Hello</property>
+        <style>
+          <class name="suggested-action"/>
+          <class name="pill"/>
+        </style>
+        <layout>
+          <property name="x">160</property>
+          <property name="y">190</property>
+          <property name="width">160</property>
+          <property name="height">48</property>
+          <property name="anchor-h">3</property>
+          <property name="anchor-v">3</property>
+        </layout>
+      </object>
+    </child>
+  </object>
+</interface>

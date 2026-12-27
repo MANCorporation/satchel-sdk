@@ -25,6 +25,7 @@ use std::path::PathBuf;
 pub mod bar;
 pub mod camera;
 mod events;
+pub mod plugin;
 pub mod sound;
 #[cfg(feature = "ui")]
 pub mod ui;

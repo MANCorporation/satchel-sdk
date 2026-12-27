@@ -1,14 +1,17 @@
-use satchel::ui::{self, adw, gtk};
-use adw::prelude::*;
+use satchel::ui::{self, Design};
+use satchel::ui::gtk::{self, prelude::*};
 
 fn main() {
-    ui::run("@NAME@", (420, 360), |_window| {
-        let button = gtk::Button::builder().label("Say hello").halign(gtk::Align::Center).css_classes(["pill", "suggested-action"]).build();
-        let page = adw::StatusPage::builder().title("@NAME@").description("Your new app for MAN.").child(&button).build();
-        button.connect_clicked({
-            let page = page.clone();
-            move |_| page.set_description(Some("Hello!"))
+    ui::run("@NAME@", (480, 360), |_window| {
+        // Drawn in Atelier: open window.ui to change it.
+        let design = Design::load(include_str!("window.ui"));
+
+        let title: gtk::Label = design.get("title");
+        let hello: gtk::Button = design.get("hello");
+        hello.connect_clicked(move |_| {
+            title.set_label("Hello!");
         });
-        page
+
+        design.content()
     });
 }

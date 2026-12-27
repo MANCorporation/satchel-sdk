@@ -23,6 +23,10 @@ pub fn init() {
 }
 
 fn wear(dark: bool) {
+    // Without MAN's own glass the app wears its navy one, which is dark.
+    if !glass::on_man() {
+        return;
+    }
     adw::StyleManager::default().set_color_scheme(if dark { adw::ColorScheme::PreferDark } else { adw::ColorScheme::Default });
 }
 

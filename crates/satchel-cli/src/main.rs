@@ -1,12 +1,13 @@
 //! The `satchel` command.
-use satchel_build::{key_path, Event, Finding, Project};
+use satchel_build::{create, install, key_path, Event, Finding, Kind, Project};
 use satchel_format::{fingerprint, load_or_create_key, Opened, Problem, Result};
 use std::fs;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const HELP: &str = "satchel new NAME [--plain]   make a project (--plain: without a window)
+const HELP: &str = "satchel new NAME             make a project (--plain: without a window,
+                             --plugin: a plugin for Atelier)
 satchel run                  build the app and open it in its sandbox
 satchel build                make the .satch file to share
 satchel install              build it and put it into your Satchels folder
@@ -14,10 +15,6 @@ satchel check [FILE.satch]   look for problems, or show what is in a Satchel
 satchel key                  show your developer key's fingerprint and where it is
 
 Add --json to run, build or check for output other programs can read.";
-
-const WINDOW: [&str; 2] = [include_str!("../../../templates/window/src/main.rs"), "[\"ui\"]"];
-const PLAIN: [&str; 2] = [include_str!("../../../templates/plain/src/main.rs"), "[]"];
-const ICON: &str = include_str!("../../../templates/icon.svg");
 
 fn paint(code: &str, s: &str) -> String {
     if std::io::stderr().is_terminal() { format!("\x1b[{code}m{s}\x1b[0m") } else { s.into() }
@@ -69,36 +66,8 @@ fn build(release: bool, json: bool) -> Result<Option<Project>> {
     Ok(Some(p))
 }
 
-fn new(name: &str, plain: bool) -> Result<()> {
-    let short: String = name.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
-    if !short.starts_with(|c: char| c.is_ascii_lowercase()) || name.contains(['/', '"', '\\']) || name.chars().count() > 40 {
-        return Err(Problem::new(format!("{name:?} cannot be a project's name."), "Start with a letter from a to z, and use at most 40 characters."));
-    }
-    let dir = PathBuf::from(name);
-    let failed = |e: std::io::Error| Problem::new(format!("{}: {e}", dir.display()), "Choose another name or folder.");
-    fs::create_dir(&dir).map_err(failed)?;
-    fs::create_dir_all(dir.join("src")).map_err(failed)?;
-    fs::create_dir_all(dir.join("resources")).map_err(failed)?;
-    let [main, features] = if plain { PLAIN } else { WINDOW };
-    // A copy of the SDK on this computer wins over the one online.
-    let local = std::env::var("SATCHEL_SDK").map(PathBuf::from).unwrap_or_else(|_| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
-    let sdk = match local.join("crates/satchel").canonicalize() {
-        Ok(p) => format!("path = {:?}", p.display().to_string()),
-        Err(_) => "git = \"https://github.com/MANCorporation/satchel-sdk\"".into(),
-    };
-    let user = std::env::var("USER").unwrap_or_default();
-    let id: String = user.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
-    let id = if id.starts_with(|c: char| c.is_ascii_lowercase()) { id } else { "example".into() };
-    let files = [
-        ("Cargo.toml", format!("[package]\nname = \"{short}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nsatchel = {{ {sdk}, features = {features} }}\n\n[profile.release]\nlto = \"thin\"\nstrip = true\n\n[workspace]\n")),
-        ("satchel.toml", format!("# Who your app is. The id is its own for ever: an update keeps it.\nid = \"com.{id}.{short}\"\nname = \"{name}\"\nversion = \"1.0\"\ndeveloper = \"{}\"\nsummary = \"\"\n\n# What the app may ask the user for. Remove the # and say why:\n#[permissions.internet]\n#reason = \"To load the weather\"\n#hosts = [\"api.example.com\"]\n#\n#[permissions.notifications]\n#reason = \"To tell you when it is done\"\n", if user.is_empty() { "Your name" } else { &user })),
-        ("src/main.rs", main.replace("@NAME@", name)),
-        ("icon.svg", ICON.into()),
-        (".gitignore", "/target\n/build\n".into()),
-    ];
-    for (f, text) in files {
-        fs::write(dir.join(f), text).map_err(failed)?;
-    }
+fn new(name: &str, kind: Kind) -> Result<()> {
+    create(Path::new("."), name, kind)?;
     println!("{name} is ready.\n\n  cd {name:?}\n  satchel run");
     Ok(())
 }
@@ -126,16 +95,20 @@ fn describe(file: &Path) -> Result<()> {
         Some(i) => println!("May ask for: internet, only {} ({})", i.hosts.join(", "), i.reason),
         None => {}
     }
-    if let Some(n) = &m.permissions.notifications {
-        println!("May ask for: notifications ({})", n.reason);
+    let p = &m.permissions;
+    for (what, r) in [("notifications", &p.notifications), ("microphone", &p.microphone), ("camera", &p.camera), ("shortcuts", &p.shortcuts)] {
+        if let Some(r) = r {
+            println!("May ask for: {what} ({})", r.reason);
+        }
     }
     Ok(())
 }
 
 fn go(args: &[&str], json: bool) -> Result<i32> {
     match args {
-        ["new", name] => new(name, false)?,
-        ["new", name, "--plain"] | ["new", "--plain", name] => new(name, true)?,
+        ["new", name] => new(name, Kind::Window)?,
+        ["new", name, "--plain"] | ["new", "--plain", name] => new(name, Kind::Plain)?,
+        ["new", name, "--plugin"] | ["new", "--plugin", name] => new(name, Kind::Plugin)?,
         ["run"] => {
             let Some(p) = build(false, json)? else { return Ok(1) };
             let s = Command::new(runtime()).arg("--dev").arg(p.stage()).status().map_err(|_| Problem::new("MAN's Satchel support is missing.", "`satchel run` needs a computer with MAN."))?;
@@ -149,11 +122,7 @@ fn go(args: &[&str], json: bool) -> Result<i32> {
         },
         ["install"] => {
             let Some(p) = build(true, json)? else { return Ok(1) };
-            let out = pack(&p)?;
-            let folder = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("Satchels");
-            let (name, to) = (out.file_name().unwrap(), folder.join(out.file_name().unwrap()));
-            let part = folder.join(format!(".{}", name.to_string_lossy()));
-            fs::create_dir_all(&folder).and_then(|_| fs::copy(&out, &part)).and_then(|_| fs::rename(&part, &to)).map_err(|e| Problem::new(format!("{}: {e}", to.display()), "Check the Satchels folder."))?;
+            install(&pack(&p)?)?;
             println!("It is in your Satchels folder now.");
         }
         ["key"] => {

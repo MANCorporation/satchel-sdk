@@ -51,7 +51,27 @@ mod imp {
             }
         }
     }
-    impl WidgetImpl for Canvas {}
+    impl WidgetImpl for Canvas {
+        fn snapshot(&self, s: &gtk::Snapshot) {
+            let me = self.obj();
+            let all: Vec<gtk::Widget> = std::iter::successors(me.first_child(), |c| c.next_sibling()).collect();
+            for (i, c) in all.iter().enumerate() {
+                if c.has_css_class("glass-frost") && c.is_mapped() {
+                    if let Some(area) = c.compute_bounds(&*me) {
+                        let below = gtk::Snapshot::new();
+                        all[..i].iter().for_each(|b| me.snapshot_child(b, &below));
+                        let below = below.to_node();
+                        super::super::glass::draw(s, area, 24., 22., |s| {
+                            if let Some(n) = &below {
+                                s.append_node(n);
+                            }
+                        });
+                    }
+                }
+                me.snapshot_child(c, s);
+            }
+        }
+    }
     impl BuildableImpl for Canvas {}
 
     #[derive(Default)]

@@ -93,6 +93,83 @@ fn finding(m: &Value, root: &Path) -> Option<Finding> {
     })
 }
 
+/// What kind of project to make.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    /// An app with a window drawn in Atelier.
+    Window,
+    /// An app without a window.
+    Plain,
+    /// A plugin for Atelier.
+    Plugin,
+}
+
+const ICON: &str = include_str!("../../../templates/icon.svg");
+
+/// Makes the project `name` in the folder `place`.
+pub fn create(place: &Path, name: &str, kind: Kind) -> Result<PathBuf> {
+    let short: String = name.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
+    if !short.starts_with(|c: char| c.is_ascii_lowercase()) || name.contains(['/', '"', '\\']) || name.chars().count() > 40 {
+        return Err(Problem::new(format!("{name:?} cannot be a project's name."), "Start with a letter from a to z, and use at most 40 characters."));
+    }
+    let dir = place.join(name);
+    let failed = |e: std::io::Error| Problem::new(format!("{}: {e}", dir.display()), "Choose another name or folder.");
+    fs::create_dir(&dir).map_err(failed)?;
+    fs::create_dir_all(dir.join("src")).map_err(failed)?;
+    fs::create_dir_all(dir.join("resources")).map_err(failed)?;
+    let (main, features) = match kind {
+        Kind::Window => (include_str!("../../../templates/window/src/main.rs"), "[\"ui\"]"),
+        Kind::Plain => (include_str!("../../../templates/plain/src/main.rs"), "[]"),
+        Kind::Plugin => (include_str!("../../../templates/plugin/src/main.rs"), "[]"),
+    };
+    // A copy of the SDK on this computer wins over the one online.
+    let places = [std::env::var("SATCHEL_SDK").map(PathBuf::from).unwrap_or_default(), "/usr/share/satchel-sdk".into(), Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")];
+    let sdk = match places.iter().filter(|p| p.is_absolute()).find_map(|p| p.join("crates/satchel").canonicalize().ok()) {
+        Some(p) => format!("path = {:?}", p.display().to_string()),
+        None => "git = \"https://github.com/MANCorporation/satchel-sdk\"".into(),
+    };
+    let user = std::env::var("USER").unwrap_or_default();
+    let id: String = user.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
+    let id = if id.starts_with(|c: char| c.is_ascii_lowercase()) { id } else { "example".into() };
+    let developer = if user.is_empty() { "Your name" } else { &user };
+    let plugin = if kind == Kind::Plugin { "plugin = \"atelier\"\n" } else { "" };
+    let mut files = vec![
+        ("Cargo.toml", format!("[package]\nname = \"{short}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nsatchel = {{ {sdk}, features = {features} }}\n\n[profile.release]\nlto = \"thin\"\nstrip = true\n\n[workspace]\n")),
+        ("satchel.toml", format!("# Who your app is. The id is its own for ever: an update keeps it.\nid = \"com.{id}.{short}\"\nname = \"{name}\"\nversion = \"1.0\"\ndeveloper = \"{developer}\"\nsummary = \"\"\n{plugin}\n# What the app may ask the user for. Remove the # and say why:\n#[permissions.internet]\n#reason = \"To load the weather\"\n#hosts = [\"api.example.com\"]\n#\n#[permissions.notifications]\n#reason = \"To tell you when it is done\"\n")),
+        ("src/main.rs", main.replace("@NAME@", name)),
+        ("icon.svg", ICON.into()),
+        (".gitignore", "/target\n/build\n".into()),
+    ];
+    if kind == Kind::Window {
+        files.push(("src/window.ui", include_str!("../../../templates/window/src/window.ui").replace("@NAME@", &name.replace('&', "&amp;").replace('<', "&lt;"))));
+    }
+    for (f, text) in files {
+        fs::write(dir.join(f), text).map_err(failed)?;
+    }
+    Ok(dir)
+}
+
+/// Copies a finished `.satch` into the user's Satchels folder, where it appears at once.
+pub fn install(file: &Path) -> Result<PathBuf> {
+    let folder = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("Satchels");
+    let name = file.file_name().unwrap_or_default();
+    let (to, part) = (folder.join(name), folder.join(format!(".{}", name.to_string_lossy())));
+    fs::create_dir_all(&folder).and_then(|_| fs::copy(file, &part)).and_then(|_| fs::rename(&part, &to)).map_err(|e| Problem::new(format!("{}: {e}", to.display()), "Check the Satchels folder."))?;
+    Ok(to)
+}
+
+/// cargo, able to find MAN's own window libraries without development packages: the SDK's
+/// package brings what the linker needs.
+pub fn cargo() -> Command {
+    let mut c = Command::new("cargo");
+    let link = Path::new("/usr/lib/satchel-sdk");
+    if link.is_dir() && std::env::var_os("PKG_CONFIG_PATH").is_none() {
+        c.env("PKG_CONFIG_PATH", link.join("pkgconfig"));
+        c.env("LIBRARY_PATH", link.join("link"));
+    }
+    c
+}
+
 pub struct Project {
     pub root: PathBuf,
     pub manifest: Manifest,
@@ -124,7 +201,7 @@ impl Project {
 
     /// Compiles the program and lays the app out. `Ok(None)`: there were errors, already reported.
     pub fn build(&self, release: bool, mut tell: impl FnMut(Event)) -> Result<Option<PathBuf>> {
-        let mut c = Command::new("cargo");
+        let mut c = cargo();
         c.args(["build", "--message-format=json"]).current_dir(&self.root).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if release {
             c.arg("--release");

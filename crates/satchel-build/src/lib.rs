@@ -129,7 +129,14 @@ pub enum Kind {
     Plugin,
 }
 
-const ICON: &str = include_str!("../../../templates/icon.svg");
+const ICON: &[u8] = include_bytes!("../../../templates/icon.png");
+
+/// The middle of a new app's id, from the user's name; never one that belongs to the system.
+fn owner(user: &str) -> String {
+    let id = user.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
+    let taken = satchel_format::RESERVED.contains(&format!("com.{id}.").as_str());
+    if id.starts_with(|c: char| c.is_ascii_lowercase()) && !taken { id } else { "example".into() }
+}
 
 /// Makes the project `name` in the folder `place`.
 pub fn create(place: &Path, name: &str, kind: Kind) -> Result<PathBuf> {
@@ -154,15 +161,13 @@ pub fn create(place: &Path, name: &str, kind: Kind) -> Result<PathBuf> {
         None => "git = \"https://github.com/MANCorporation/satchel-sdk\"".into(),
     };
     let user = std::env::var("USER").unwrap_or_default();
-    let id: String = user.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
-    let id = if id.starts_with(|c: char| c.is_ascii_lowercase()) { id } else { "example".into() };
+    let id = owner(&user);
     let developer = if user.is_empty() { "Your name" } else { &user };
     let plugin = if kind == Kind::Plugin { "plugin = \"atelier\"\n" } else { "" };
     let mut files = vec![
         ("Cargo.toml", format!("[package]\nname = \"{short}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nsatchel = {{ {sdk}, features = {features} }}\n\n[profile.release]\nlto = \"thin\"\nstrip = true\n\n[workspace]\n")),
         ("satchel.toml", format!("# Who your app is. The id is its own for ever: an update keeps it.\nid = \"com.{id}.{short}\"\nname = \"{name}\"\nversion = \"1.0\"\ndeveloper = \"{developer}\"\nsummary = \"\"\n{plugin}\n# What the app may ask the user for. Remove the # and say why:\n#[permissions.internet]\n#reason = \"To load the weather\"\n#hosts = [\"api.example.com\"]\n#\n#[permissions.notifications]\n#reason = \"To tell you when it is done\"\n")),
         ("src/main.rs", main.replace("@NAME@", name)),
-        ("icon.svg", ICON.into()),
         (".gitignore", "/target\n/build\n".into()),
     ];
     if kind == Kind::Window {
@@ -171,6 +176,7 @@ pub fn create(place: &Path, name: &str, kind: Kind) -> Result<PathBuf> {
     for (f, text) in files {
         fs::write(dir.join(f), text).map_err(failed)?;
     }
+    fs::write(dir.join("icon.png"), ICON).map_err(failed)?;
     Ok(dir)
 }
 
@@ -417,6 +423,11 @@ pub fn key_path() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_app_never_takes_the_systems_id() {
+        assert_eq!(["Anna", "man", "MANCorporation", "", "7up"].map(owner), ["anna", "example", "example", "example", "example"]);
+    }
 
     #[test]
     fn a_missing_library_is_named() {

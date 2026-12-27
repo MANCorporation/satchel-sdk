@@ -30,7 +30,7 @@ Error: cannot assign twice to immutable variable `n`
 | `src/main.rs` | the program |
 | `resources/` | pictures and other files; `satchel::resource("cat.png")` finds them |
 | `lib/x86_64/`, `lib/aarch64/` | extra libraries, if the app needs any |
-| `icon.svg` | the icon (or `icon.png`), up to 1 MB |
+| `icon.png` | the icon, best 512 × 512 (or `icon.svg`), up to 1 MB |
 
 ```toml
 id = "com.yourname.myapp"     # its own for ever; an update keeps it

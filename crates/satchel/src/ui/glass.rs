@@ -4,7 +4,7 @@
 //! Buttons, switches, fields and the window frame are glass by themselves on MAN. This
 //! is for the app's own surfaces:
 //!
-//! - style classes for any widget: `glass` (a navy tile), `glass-clear`, `glass-accent`,
+//! - style classes for any widget: `glass` (a tile, white in light windows and navy in dark ones), `glass-clear`, `glass-accent`,
 //!   `glass-pill`, and `glass-press` for things that give way when pressed;
 //! - on a [`super::Canvas`] the class `glass-frost`, which blurs and bends whatever lies
 //!   below it there;
@@ -19,23 +19,25 @@ use std::cell::{Cell, RefCell};
 
 const CSS: &str = "
 .glass, .glass-clear, .glass-accent, .glass-pill {
-  color: white;
+  color: var(--glass-fg);
   border-radius: 20px;
   padding: 14px;
-  border: 1px solid rgb(255 255 255 / 14%);
-  border-top-color: rgb(255 255 255 / 38%);
-  background-color: rgb(26 34 54 / 92%);
-  background-image: linear-gradient(to bottom, rgb(255 255 255 / 13%), rgb(255 255 255 / 2%) 45%, transparent);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 20%), inset 1px 0 0 rgb(255 90 110 / 14%), inset -1px 0 0 rgb(90 150 255 / 18%), inset 0 -1px 0 rgb(120 180 255 / 12%), 0 4px 14px rgb(0 0 0 / 22%);
+  border: 1px solid var(--glass-line);
+  border-top-color: var(--glass-rim);
+  background-color: var(--glass-bg);
+  background-image: linear-gradient(to bottom, var(--glass-shine), rgb(255 255 255 / 2%) 45%, transparent);
+  box-shadow: inset 0 1px 0 var(--glass-top), inset 1px 0 0 rgb(255 90 110 / 14%), inset -1px 0 0 rgb(90 150 255 / 18%), inset 0 -1px 0 rgb(120 180 255 / 12%), 0 4px 14px var(--glass-drop);
 }
 .glass-clear { background-color: rgb(120 140 180 / 22%); color: inherit; }
-.glass-accent { background-color: color-mix(in srgb, var(--accent-bg-color) 82%, transparent); }
+.glass-accent { color: var(--accent-fg-color); background-color: color-mix(in srgb, var(--accent-bg-color) 82%, transparent); }
 .glass-pill { border-radius: 999px; padding: 6px 16px; }
 .glass-press { transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 200ms ease-out; }
-.glass-press:hover { background-color: rgb(44 56 88 / 92%); }
+.glass-press:hover { background-color: var(--glass-hover); }
 .glass-press:active { transform: scale(0.96, 0.93); transition: transform 90ms ease-out; }
-glasspane, .glass-frost { color: white; }
+glasspane, .glass-frost { color: var(--glass-fg); }
 ";
+const DARK: &str = ":root { --glass-fg: white; --glass-bg: rgb(26 34 54 / 92%); --glass-hover: rgb(44 56 88 / 92%); --glass-line: rgb(255 255 255 / 14%); --glass-rim: rgb(255 255 255 / 38%); --glass-shine: rgb(255 255 255 / 13%); --glass-top: rgb(255 255 255 / 20%); --glass-drop: rgb(0 0 0 / 22%); }";
+const LIGHT: &str = ":root { --glass-fg: #1c2540; --glass-bg: rgb(238 243 252 / 92%); --glass-hover: rgb(225 233 248 / 95%); --glass-line: rgb(24 44 96 / 12%); --glass-rim: rgb(255 255 255); --glass-shine: rgb(255 255 255 / 80%); --glass-top: rgb(255 255 255); --glass-drop: rgb(24 44 96 / 14%); }";
 
 /// Navy Glass for the whole window, where the desktop does not bring its own.
 const NAVY: &str = "
@@ -48,8 +50,7 @@ entry, spinbutton, .card, .boxed-list { background-color: rgb(255 255 255 / 8%);
 popover > contents, dialog.background, .dialog { background-color: #1c2948; }
 ";
 
-/// On MAN the desktop draws the glass frame; what is in it is navy too, whatever the
-/// user's look is, unless the app asked to follow that (`ui::follow_look`).
+/// The same on MAN, where the desktop draws the glass frame: for `ui::always_navy`.
 const NAVY_ON_MAN: &str = "
 window.satchel-navy.background { color: #eaf0ff; }
 window.satchel-navy.background > * { --man-frame: rgb(14 22 40 / 62%); --man-panel-bg: rgb(22 34 63); --man-panel-edge: rgb(255 255 255 / 9%); --man-panel-shadow: rgb(0 0 0 / 30%); --view-bg-color: rgb(30 43 76); --card-bg-color: rgb(255 255 255 / 8%); --popover-bg-color: #1c2948; --dialog-bg-color: #1c2948; }
@@ -73,9 +74,15 @@ pub fn install() {
     if navy {
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
     }
+    let colors = gtk::CssProvider::new();
     if let Some(d) = gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(&d, &p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        for p in [&p, &colors] {
+            gtk::style_context_add_provider_for_display(&d, p, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        }
     }
+    let look = move |s: &adw::StyleManager| colors.load_from_string(if s.is_dark() { DARK } else { LIGHT });
+    look(&adw::StyleManager::default());
+    adw::StyleManager::default().connect_dark_notify(look);
 }
 
 /// Did the user leave Glass Effects on? MAN's style file says so.
@@ -101,8 +108,8 @@ pub(super) fn draw(s: &gtk::Snapshot, area: graphene::Rect, radius: f32, frost: 
     }
     let radius = radius.min(area.width() / 2.).min(area.height() / 2.);
     let shape = gsk::RoundedRect::from_rect(area, radius);
-    let glass = on();
-    s.append_outset_shadow(&shape, &color(0, 0, 0, 0.32), 0., 8., 0., 26.);
+    let (glass, dark) = (on(), adw::StyleManager::default().is_dark());
+    s.append_outset_shadow(&shape, &color(0, 0, 0, if dark { 0.32 } else { 0.16 }), 0., 8., 0., 26.);
     s.push_rounded_clip(&shape);
     if glass {
         // The rim is a lens: what is behind it looks nearer and only softly frosted.
@@ -123,7 +130,12 @@ pub(super) fn draw(s: &gtk::Snapshot, area: graphene::Rect, radius: f32, frost: 
         s.pop();
         s.pop();
     }
-    s.append_color(&if glass { color(14, 22, 40, 0.46) } else { color(26, 34, 54, 1.) }, &area);
+    s.append_color(&match (glass, dark) {
+        (true, true) => color(14, 22, 40, 0.46),
+        (true, false) => color(255, 255, 255, 0.56),
+        (false, true) => color(26, 34, 54, 1.),
+        (false, false) => color(238, 243, 252, 1.),
+    }, &area);
     let stop = |o, a| gsk::ColorStop::new(o, color(255, 255, 255, a));
     let at = |y| graphene::Point::new(area.x(), area.y() + y);
     s.append_linear_gradient(&area, &at(0.), &at(area.height()), &[stop(0., 0.15), stop(0.35, 0.05), stop(1., 0.)]);

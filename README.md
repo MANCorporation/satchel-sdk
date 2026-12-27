@@ -91,8 +91,8 @@ does not work.
 
 ## Glass
 
-Windows, buttons and fields are Navy Glass by themselves (`ui::follow_look()` makes a window
-light or dark as the user chose instead). For the rest there are style classes:
+Windows, buttons and fields are glass by themselves, light or dark as the user chose
+(`ui::always_navy()` makes a window Navy Glass always). For the rest there are style classes:
 `glass`, `glass-clear`, `glass-accent`, `glass-pill`, and `glass-press` for things that spring back.
 `glass-frost` on a `ui::Canvas` and the widget `ui::glass::Pane` really blur and bend what lies
 behind them. If the user turns glass off in Settings, they become plain by themselves.

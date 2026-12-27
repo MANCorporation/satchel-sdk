@@ -2,7 +2,7 @@
 //!
 //! - [`run`] opens the app's window.
 //! - [`Design`] loads a window drawn in Atelier.
-//! - [`glass`] has MAN's Navy Glass: tiles, pills and panes that blur what is behind them.
+//! - [`glass`] has MAN's glass: tiles, pills and panes that blur what is behind them.
 //! - [`Canvas`] places things exactly and keeps them in place when the window changes size.
 mod canvas;
 mod design;
@@ -22,18 +22,15 @@ pub fn init() {
     glass::install();
 }
 
-thread_local!(static FOLLOWS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+thread_local!(static FOLLOWS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) });
 
-/// The window is light or dark as the user chose, instead of always Navy Glass.
+/// The window is always Navy Glass, instead of light or dark as the user chose.
 /// Call it before [`run`].
-pub fn follow_look() {
-    FOLLOWS.set(true);
+pub fn always_navy() {
+    FOLLOWS.set(false);
 }
 
 fn wear(dark: bool) {
-    if !glass::on_man() {
-        return;
-    }
     adw::StyleManager::default().set_color_scheme(match (FOLLOWS.get(), dark) {
         (false, _) => adw::ColorScheme::ForceDark,
         (true, true) => adw::ColorScheme::PreferDark,
@@ -42,7 +39,8 @@ fn wear(dark: bool) {
 }
 
 /// Opens the app's window with what `content` makes, and runs until it is closed.
-/// The window is Navy Glass (see [`follow_look`]), and comes forward when the app is
+/// The window is light or dark as the desktop is, also when that changes (or see
+/// [`always_navy`]), and comes forward when the app is
 /// opened again.
 pub fn run<W: IsA<gtk::Widget>>(title: &str, size: (i32, i32), content: impl Fn(&adw::ApplicationWindow) -> W + 'static) {
     let id = crate::id();

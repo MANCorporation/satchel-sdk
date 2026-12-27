@@ -3,7 +3,7 @@
 # library. It brings small link files for the window libraries MAN already has, so that making
 # apps needs no development packages.
 set -euo pipefail; cd "$(dirname "$0")"
-V=${1:-0.3.1} A=$(dpkg --print-architecture) T=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
+V=${1:-0.3.2} A=$(dpkg --print-architecture) T=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
 cargo build --release -p satchel-cli
 D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 install -Dm755 target/release/satchel "$D/usr/bin/satchel"

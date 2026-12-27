@@ -110,3 +110,12 @@ fn shortcuts_and_the_rest() {
     assert!(with("category = \"games\"\nopens = [\"md\"]\n[[actions]]\nid = \"new\"\nname = \"New\"\n").is_ok());
     assert!(with("category = \"x\"\n").is_err() && with("opens = [\".md\"]\n").is_err() && with("[[actions]]\nid = \"a;b\"\nname = \"New\"\n").is_err());
 }
+
+#[test]
+fn only_man_corporation_signs_its_own() {
+    let any = [7u8; 32];
+    let make = |id: &str, more: &str| Manifest::from_toml(&format!("id=\"{id}\"\nname=\"A\"\nversion=\"1\"\ndeveloper=\"x\"\n{more}")).unwrap();
+    assert!(make("com.example.a", "").check_signer(&any).is_ok());
+    assert!(make("com.mancorporation.atelier", "").check_signer(&any).is_err());
+    assert!(make("com.example.a", "[permissions.developer]\nreason=\"r\"").check_signer(&any).is_err());
+}

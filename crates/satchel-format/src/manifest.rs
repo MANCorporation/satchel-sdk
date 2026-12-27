@@ -6,7 +6,24 @@ use serde::{Deserialize, Serialize};
 const API: u32 = 1;
 
 /// Names only the system itself may use, so an app cannot pass as part of it.
-pub const RESERVED: &[&str] = &["com.man.", "com.mancorporation.", "org.gnome.", "org.freedesktop."];
+pub const RESERVED: &[&str] = &["com.man.", "org.gnome.", "org.freedesktop."];
+/// Names of apps by MAN Corporation: only with its signature.
+pub const OWN: &str = "com.mancorporation.";
+/// The public half of the key MAN Corporation signs its Satchels with.
+const OWN_KEY: [u8; 32] = [
+    0x91, 0xb7, 0xc5, 0x73, 0x2d, 0xc1, 0x15, 0x35, 0xb8, 0x8b, 0x76, 0xc2, 0xc9, 0x51, 0x60, 0x02,
+    0x35, 0xbd, 0xaa, 0xcb, 0xf7, 0xe2, 0xc4, 0x0e, 0x31, 0xff, 0xd4, 0x31, 0x53, 0x99, 0x32, 0xe4,
+];
+
+/// Did MAN Corporation itself sign it?
+pub fn is_own(key: &[u8; 32]) -> bool {
+    // The runtime's tests sign with a key of their own; a finished program never looks there.
+    #[cfg(debug_assertions)]
+    if std::env::var("SATCHEL_TEST_OWN_KEY").is_ok_and(|k| k == key.iter().map(|b| format!("{b:02x}")).collect::<String>()) {
+        return true;
+    }
+    *key == OWN_KEY
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -61,6 +78,10 @@ pub struct Permissions {
     pub camera: Option<Reason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shortcuts: Option<Reason>,
+    /// Making apps: the folder Atelier in the user's home, and running what is in it. Only
+    /// for MAN Corporation's own tools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub developer: Option<Reason>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -188,7 +209,7 @@ impl Manifest {
             i.hosts.iter().try_for_each(|h| check_host(h))?;
         }
         let p = &self.permissions;
-        for (name, r) in [("notifications", &p.notifications), ("microphone", &p.microphone), ("camera", &p.camera), ("shortcuts", &p.shortcuts)] {
+        for (name, r) in [("notifications", &p.notifications), ("microphone", &p.microphone), ("camera", &p.camera), ("shortcuts", &p.shortcuts), ("developer", &p.developer)] {
             if let Some(r) = r {
                 text(&format!("permissions.{name}.reason"), &r.reason, 120, true)?;
             }
@@ -218,6 +239,22 @@ impl Manifest {
         }
         if !matches!(self.plugin.as_str(), "" | "atelier") {
             return Err(Problem::new(format!("There are no plugins for {:?}.", self.plugin), "Use plugin = \"atelier\", or remove the line."));
+        }
+        Ok(())
+    }
+}
+
+impl Manifest {
+    /// Some things only MAN Corporation's signature opens.
+    pub fn check_signer(&self, key: &[u8; 32]) -> Result<()> {
+        if is_own(key) {
+            return Ok(());
+        }
+        if self.id.starts_with(OWN) {
+            return Err(Problem::new(format!("Ids starting with {OWN} belong to MAN Corporation."), "Start the id with your own name, like com.yourname.myapp."));
+        }
+        if self.permissions.developer.is_some() {
+            return Err(Problem::new("Only MAN Corporation's own tools may ask for `developer`.", "Remove [permissions.developer] from satchel.toml."));
         }
         Ok(())
     }

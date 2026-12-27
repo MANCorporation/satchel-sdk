@@ -146,6 +146,7 @@ pub fn pack(manifest: &Manifest, mut inputs: Vec<Input>, key: &SigningKey, out: 
     }
     let header = Header { manifest: manifest.clone(), files };
     check_header(&header)?;
+    manifest.check_signer(key.verifying_key().as_bytes())?;
     let json = serde_json::to_vec(&header).expect("header");
     let signature = key.sign(&[CONTEXT, &json].concat());
 
@@ -203,6 +204,7 @@ impl Opened {
             .map_err(|_| damaged("wrong signature"))?;
         let header: Header = serde_json::from_slice(&json).map_err(|_| damaged("unreadable header"))?;
         check_header(&header)?;
+        header.manifest.check_signer(&key)?;
         Ok(Self { header, key, rest: r })
     }
 

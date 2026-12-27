@@ -27,6 +27,7 @@ pub mod camera;
 mod events;
 pub mod plugin;
 pub mod sound;
+pub mod workshop;
 #[cfg(feature = "ui")]
 pub mod ui;
 #[cfg(feature = "web")]

@@ -3,6 +3,11 @@
 Make apps for MAN, in Rust. An app is one file, `MyApp.satch`: people drag it into their
 **Satchels** folder and it is in the launcher; they drag it out and it is gone.
 
+Download [satchel-sdk_amd64.deb](https://github.com/MANCorporation/satchel-sdk/releases/latest/download/satchel-sdk_amd64.deb)
+and open it. It needs MAN 10 TEST 14 or newer, which is not out yet, on a PC with an Intel or AMD
+processor. If you would rather draw your windows and press a button, use
+[Atelier](https://github.com/MANCorporation/atelier); the SDK is already in it.
+
 ```bash
 satchel setup           # once: gets Rust
 satchel new MyApp       # a project with a working window (--plain, --plugin)

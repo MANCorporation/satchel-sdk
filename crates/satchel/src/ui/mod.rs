@@ -38,6 +38,21 @@ fn wear(dark: bool) {
     });
 }
 
+/// Light or dark and the font as the user chose, also when that changes. [`run`] does it by
+/// itself; an app with windows of its own calls it once at the start.
+pub fn follow() {
+    let look = crate::look_all();
+    wear(look["dark"] == true);
+    if let (Some(f), Some(s)) = (look["font"].as_str().filter(|f| !f.is_empty()), gtk::Settings::default()) {
+        s.set_gtk_font_name(Some(f));
+    }
+    events(|e| {
+        if let crate::Event::Look { dark, .. } = e {
+            wear(*dark);
+        }
+    });
+}
+
 /// Opens the app's window with what `content` makes, and runs until it is closed.
 /// The window is light or dark as the desktop is, also when that changes (or see
 /// [`always_navy`]), and comes forward when the app is
@@ -49,11 +64,7 @@ pub fn run<W: IsA<gtk::Widget>>(title: &str, size: (i32, i32), content: impl Fn(
     let title = title.to_owned();
     app.connect_activate(move |app| {
         init();
-        let look = crate::look_all();
-        wear(look["dark"] == true);
-        if let (Some(f), Some(s)) = (look["font"].as_str().filter(|f| !f.is_empty()), gtk::Settings::default()) {
-            s.set_gtk_font_name(Some(f));
-        }
+        follow();
         let window = adw::ApplicationWindow::builder().application(app).title(&title).default_width(size.0).default_height(size.1).build();
         if !FOLLOWS.get() {
             window.add_css_class("satchel-navy");
@@ -65,7 +76,6 @@ pub fn run<W: IsA<gtk::Widget>>(title: &str, size: (i32, i32), content: impl Fn(
         window.present();
         let w = window.downgrade();
         events(move |e| match e {
-            crate::Event::Look { dark, .. } => wear(*dark),
             crate::Event::Opened { .. } | crate::Event::Bar => {
                 if let Some(w) = w.upgrade() {
                     w.present();

@@ -134,7 +134,8 @@ const ICON: &[u8] = include_bytes!("../../../templates/icon.png");
 /// The middle of a new app's id, from the user's name; never one that belongs to the system.
 fn owner(user: &str) -> String {
     let id = user.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
-    let taken = satchel_format::RESERVED.contains(&format!("com.{id}.").as_str());
+    let prefix = format!("com.{id}.");
+    let taken = prefix == satchel_format::OWN || satchel_format::RESERVED.contains(&prefix.as_str());
     if id.starts_with(|c: char| c.is_ascii_lowercase()) && !taken { id } else { "example".into() }
 }
 
@@ -157,6 +158,8 @@ pub fn create(place: &Path, name: &str, kind: Kind) -> Result<PathBuf> {
     // A copy of the SDK on this computer wins over the one online.
     let places = [std::env::var("SATCHEL_SDK").map(PathBuf::from).unwrap_or_default(), "/usr/share/satchel-sdk".into(), Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")];
     let sdk = match places.iter().filter(|p| p.is_absolute()).find_map(|p| p.join("crates/satchel").canonicalize().ok()) {
+        // Beside the project: a path that is right from inside a sandbox and from outside.
+        Some(p) if place.canonicalize().is_ok_and(|b| p.starts_with(b)) => format!("path = {:?}", Path::new("..").join(p.strip_prefix(place.canonicalize().unwrap()).unwrap()).display().to_string()),
         Some(p) => format!("path = {:?}", p.display().to_string()),
         None => "git = \"https://github.com/MANCorporation/satchel-sdk\"".into(),
     };
@@ -206,7 +209,7 @@ pub fn tool(name: &str) -> Command {
             c.env("PATH", all);
         }
     }
-    let sdk = Path::new("/usr/lib/satchel-sdk");
+    let sdk = std::env::var_os("SATCHEL_SDK_TOOLS").map(PathBuf::from).unwrap_or_else(|| "/usr/lib/satchel-sdk".into());
     if sdk.join("pkgconfig").is_dir() && unset("PKG_CONFIG_PATH") {
         c.env("PKG_CONFIG_PATH", sdk.join("pkgconfig"));
         c.env("LIBRARY_PATH", sdk.join("link"));
@@ -414,10 +417,16 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<Input>) -> Result<()> {
     Ok(())
 }
 
-/// Where the developer's key is kept.
+/// Where the developer's key is kept; SATCHEL_KEY names another one.
 pub fn key_path() -> PathBuf {
+    if let Some(k) = std::env::var_os("SATCHEL_KEY") {
+        return k.into();
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config")).join("satchel/developer.key")
+    let own = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config")).join("satchel/developer.key");
+    // Atelier, in its sandbox, keeps it with the projects. One developer, one key.
+    let atelier = home.join("Atelier/.developer.key");
+    if !own.exists() && atelier.exists() { atelier } else { own }
 }
 
 #[cfg(test)]

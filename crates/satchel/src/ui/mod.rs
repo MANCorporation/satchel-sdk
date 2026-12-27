@@ -22,17 +22,28 @@ pub fn init() {
     glass::install();
 }
 
+thread_local!(static FOLLOWS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+/// The window is light or dark as the user chose, instead of always Navy Glass.
+/// Call it before [`run`].
+pub fn follow_look() {
+    FOLLOWS.set(true);
+}
+
 fn wear(dark: bool) {
-    // Without MAN's own glass the app wears its navy one, which is dark.
     if !glass::on_man() {
         return;
     }
-    adw::StyleManager::default().set_color_scheme(if dark { adw::ColorScheme::PreferDark } else { adw::ColorScheme::Default });
+    adw::StyleManager::default().set_color_scheme(match (FOLLOWS.get(), dark) {
+        (false, _) => adw::ColorScheme::ForceDark,
+        (true, true) => adw::ColorScheme::PreferDark,
+        (true, false) => adw::ColorScheme::Default,
+    });
 }
 
 /// Opens the app's window with what `content` makes, and runs until it is closed.
-/// The window follows the user's dark or light style, and comes forward when the
-/// app is opened again.
+/// The window is Navy Glass (see [`follow_look`]), and comes forward when the app is
+/// opened again.
 pub fn run<W: IsA<gtk::Widget>>(title: &str, size: (i32, i32), content: impl Fn(&adw::ApplicationWindow) -> W + 'static) {
     let id = crate::id();
     glib::set_prgname(Some(&id));
@@ -40,10 +51,15 @@ pub fn run<W: IsA<gtk::Widget>>(title: &str, size: (i32, i32), content: impl Fn(
     let title = title.to_owned();
     app.connect_activate(move |app| {
         init();
-        if let Ok((dark, _)) = crate::look() {
-            wear(dark);
+        let look = crate::look_all();
+        wear(look["dark"] == true);
+        if let (Some(f), Some(s)) = (look["font"].as_str().filter(|f| !f.is_empty()), gtk::Settings::default()) {
+            s.set_gtk_font_name(Some(f));
         }
         let window = adw::ApplicationWindow::builder().application(app).title(&title).default_width(size.0).default_height(size.1).build();
+        if !FOLLOWS.get() {
+            window.add_css_class("satchel-navy");
+        }
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
         view.set_content(Some(&content(&window)));

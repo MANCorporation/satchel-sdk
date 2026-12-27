@@ -182,7 +182,7 @@ fn main() {
         add("Shortcut", "input-keyboard-symbolic", Box::new(|a| {
             let me = a.clone();
             ui::background(satchel::shortcuts, move |r| match r {
-                Ok(true) => me.say("Super + Shift + T", "Now starts the timer from anywhere."),
+                Ok(true) => me.say("Super + Shift + Y", "Now starts the timer from anywhere."),
                 Ok(false) => me.say("Not allowed", "You can change it in Settings."),
                 Err(e) => me.fail(e),
             });
@@ -219,6 +219,7 @@ fn main() {
                     me.read(satchel::next_file());
                 }
             }
+            Event::ShortcutTaken(_) => me.say("Super + Shift + Y", "Something else already uses these keys."),
             Event::Shortcut(id) if id == "timer" => me.start_timer(),
             Event::Bar => me.say("Hello again", "You clicked the pill in the MAN Bar."),
             Event::Focus(on) => me.say("Focus", if *on { "On: this app keeps quiet." } else { "Off." }),

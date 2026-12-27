@@ -13,6 +13,8 @@ pub enum Event {
     Bar,
     /// One of the app's `[[shortcuts]]` was pressed, anywhere.
     Shortcut(String),
+    /// These keys already belong to MAN or another app, which keeps them.
+    ShortcutTaken(String),
     Focus(bool),
     Look { dark: bool, accent: String },
 }
@@ -22,6 +24,7 @@ fn event(v: &Value) -> Option<Event> {
         "opened" => Event::Opened { action: v["action"].as_str().map(Into::into), files: v["files"].as_u64().unwrap_or(0) as usize },
         "bar" => Event::Bar,
         "shortcut" => Event::Shortcut(v["id"].as_str()?.into()),
+        "shortcut-taken" => Event::ShortcutTaken(v["id"].as_str()?.into()),
         "focus" => Event::Focus(v["on"] == true),
         "look" => Event::Look { dark: v["dark"] == true, accent: v["accent"].as_str().unwrap_or("blue").into() },
         _ => return None,
@@ -50,6 +53,7 @@ pub fn next_file() -> Result<Option<Picked>> {
 }
 
 /// Turns the `[[shortcuts]]` on while the app is open; asks the user the first time.
+/// [`Event::ShortcutTaken`] tells which keys are somebody else's already.
 pub fn shortcuts() -> Result<bool> {
     allow(Permission::Shortcuts)?;
     Ok(call(json!({ "call": "shortcuts" }))?.0 == true)

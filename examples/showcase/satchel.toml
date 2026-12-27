@@ -26,7 +26,7 @@ reason = "To start the timer from anywhere"
 [[shortcuts]]
 id = "timer"
 name = "Start the timer"
-keys = "<Super><Shift>t"
+keys = "<Super><Shift>y"
 
 [[actions]]
 id = "timer"

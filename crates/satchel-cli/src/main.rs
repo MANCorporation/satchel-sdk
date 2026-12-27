@@ -12,6 +12,7 @@ satchel run                  build the app and open it in its sandbox
 satchel build                make the .satch file to share
 satchel install              build it and put it into your Satchels folder
 satchel check [FILE.satch]   look for problems, or show what is in a Satchel
+satchel setup                gets Rust, which apps are written in (once)
 satchel key                  show your developer key's fingerprint and where it is
 
 Add --json to run, build or check for output other programs can read.";
@@ -124,6 +125,11 @@ fn go(args: &[&str], json: bool) -> Result<i32> {
             let Some(p) = build(true, json)? else { return Ok(1) };
             install(&pack(&p)?)?;
             println!("It is in your Satchels folder now.");
+        }
+        ["setup"] => {
+            println!("Getting Rust and its helpers. This takes a few minutes…");
+            satchel_build::set_up()?;
+            println!("Ready. Make an app with: satchel new MyApp");
         }
         ["key"] => {
             let k = load_or_create_key(&key_path())?;

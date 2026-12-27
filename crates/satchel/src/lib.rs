@@ -182,6 +182,11 @@ pub fn look() -> Result<(bool, String)> {
     Ok((v["dark"] == true, v["accent"].as_str().unwrap_or("blue").to_owned()))
 }
 
+#[cfg(feature = "ui")]
+pub(crate) fn look_all() -> Value {
+    call(json!({ "call": "look" })).map(|a| a.0).unwrap_or_default()
+}
+
 /// Is a Focus mode on? Then keep quiet. Changes come as [`Event::Focus`].
 pub fn focus() -> Result<bool> {
     Ok(call(json!({ "call": "focus" }))?.0 == true)

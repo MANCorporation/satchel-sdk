@@ -4,6 +4,7 @@ Make apps for MAN, in Rust. An app is one file, `MyApp.satch`: people drag it in
 **Satchels** folder and it is in the launcher; they drag it out and it is gone.
 
 ```bash
+satchel setup           # once: gets Rust
 satchel new MyApp       # a project with a working window (--plain, --plugin)
 cd MyApp
 satchel run             # opens it in its sandbox
@@ -90,7 +91,8 @@ does not work.
 
 ## Glass
 
-Windows, buttons and fields are Navy Glass by themselves. For the rest there are style classes:
+Windows, buttons and fields are Navy Glass by themselves (`ui::follow_look()` makes a window
+light or dark as the user chose instead). For the rest there are style classes:
 `glass`, `glass-clear`, `glass-accent`, `glass-pill`, and `glass-press` for things that spring back.
 `glass-frost` on a `ui::Canvas` and the widget `ui::glass::Pane` really blur and bend what lies
 behind them. If the user turns glass off in Settings, they become plain by themselves.

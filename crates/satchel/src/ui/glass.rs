@@ -48,8 +48,15 @@ entry, spinbutton, .card, .boxed-list { background-color: rgb(255 255 255 / 8%);
 popover > contents, dialog.background, .dialog { background-color: #1c2948; }
 ";
 
+/// On MAN the desktop draws the glass frame; what is in it is navy too, whatever the
+/// user's look is, unless the app asked to follow that (`ui::follow_look`).
+const NAVY_ON_MAN: &str = "
+window.satchel-navy.background { color: #eaf0ff; }
+window.satchel-navy.background > * { --man-frame: rgb(14 22 40 / 62%); --man-panel-bg: rgb(22 34 63); --man-panel-edge: rgb(255 255 255 / 9%); --man-panel-shadow: rgb(0 0 0 / 30%); --view-bg-color: rgb(30 43 76); --card-bg-color: rgb(255 255 255 / 8%); --popover-bg-color: #1c2948; --dialog-bg-color: #1c2948; }
+";
+
 /// Does MAN's own glass style this app?
-pub(super) fn on_man() -> bool {
+pub fn on_man() -> bool {
     std::fs::read_to_string(glib::user_config_dir().join("gtk-4.0/gtk.css")).is_ok_and(|c| c.contains("MAN Glass: begin"))
 }
 
@@ -61,7 +68,7 @@ pub fn install() {
     }
     let p = gtk::CssProvider::new();
     let man = on_man();
-    p.load_from_string(&if man { CSS.to_owned() } else { format!("{NAVY}{CSS}") });
+    p.load_from_string(&if man { format!("{CSS}{NAVY_ON_MAN}") } else { format!("{NAVY}{CSS}") });
     if !man {
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
     }

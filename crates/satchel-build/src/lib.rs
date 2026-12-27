@@ -80,9 +80,13 @@ fn finding(m: &Value, root: &Path) -> Option<Finding> {
         (false, Some(c)) if !c.text.trim().is_empty() => Some(format!("{}: `{}`", help[0].trim_end_matches(':'), c.text.trim())),
         _ => Some(help.join("; ")),
     };
+    let message = m["message"].as_str()?;
+    if message.starts_with("linking with") {
+        return Some(unlinked(children));
+    }
     Some(Finding {
         error: level.starts_with("error"),
-        message: m["message"].as_str()?.into(),
+        message: message.into(),
         file: at.and_then(path),
         line: at.and_then(|s| s["line_start"].as_u64()).unwrap_or(0) as usize,
         column: at.and_then(|s| s["column_start"].as_u64()).unwrap_or(0) as usize,
@@ -91,6 +95,27 @@ fn finding(m: &Value, root: &Path) -> Option<Finding> {
         fix,
         change,
     })
+}
+
+/// The linker's own words are in the notes, between long command lines.
+fn unlinked(notes: &[Value]) -> Finding {
+    let said: Vec<&str> = notes.iter().filter_map(|n| n["message"].as_str()).flat_map(str::lines).map(str::trim).collect();
+    let why = said.iter().find(|l| l.contains("error: ") || l.contains("undefined") || l.contains("cannot find")).or(said.last()).copied().unwrap_or_default();
+    let library = ["unable to find library -l", "cannot find -l"].iter().find_map(|w| why.split_once(w)).and_then(|(_, l)| l.split([':', ' ']).next());
+    Finding {
+        error: true,
+        message: match library { Some(l) => format!("The library {l} is missing."), None => "The parts of the program do not fit together.".into() },
+        file: None,
+        line: 0,
+        column: 0,
+        code: why.into(),
+        meaning: Some("The code is fine by itself, but the last step, putting it together with the libraries it uses, failed.".into()),
+        fix: Some(match library {
+            Some(l) => format!("Put lib{l}.so into the project's lib/{} folder, or remove the crate that needs it from Cargo.toml.", std::env::consts::ARCH),
+            None => "See the line above. If you just added a crate that needs a system library, look for a version of it written in Rust only.".into(),
+        }),
+        change: None,
+    }
 }
 
 /// What kind of project to make.
@@ -158,16 +183,68 @@ pub fn install(file: &Path) -> Result<PathBuf> {
     Ok(to)
 }
 
-/// cargo, able to find MAN's own window libraries without development packages: the SDK's
-/// package brings what the linker needs.
+/// cargo, able to build on a MAN as it comes: the SDK's package brings a compiler and what the
+/// linker needs of MAN's own window libraries.
 pub fn cargo() -> Command {
-    let mut c = Command::new("cargo");
-    let link = Path::new("/usr/lib/satchel-sdk");
-    if link.is_dir() && std::env::var_os("PKG_CONFIG_PATH").is_none() {
-        c.env("PKG_CONFIG_PATH", link.join("pkgconfig"));
-        c.env("LIBRARY_PATH", link.join("link"));
+    tool("cargo")
+}
+
+/// One of Rust's programs, also when only `satchel setup` has fetched it.
+pub fn tool(name: &str) -> Command {
+    let mut c = Command::new(name);
+    let unset = |k: &str| std::env::var_os(k).is_none();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if let Some(home) = std::env::var_os("HOME") {
+        let all = std::env::split_paths(&path).chain([Path::new(&home).join(".cargo/bin")]);
+        if let Ok(all) = std::env::join_paths(all) {
+            c.env("PATH", all);
+        }
+    }
+    let sdk = Path::new("/usr/lib/satchel-sdk");
+    if sdk.join("pkgconfig").is_dir() && unset("PKG_CONFIG_PATH") {
+        c.env("PKG_CONFIG_PATH", sdk.join("pkgconfig"));
+        c.env("LIBRARY_PATH", sdk.join("link"));
+    }
+    if sdk.join("bin/cc").is_file() && unset("CC") {
+        c.env("CC", sdk.join("bin/cc")).env("AR", sdk.join("bin/ar")).env("PKG_CONFIG", sdk.join("bin/pkgconf"));
+        c.env(format!("CARGO_TARGET_{}_UNKNOWN_LINUX_GNU_LINKER", std::env::consts::ARCH.to_uppercase()), sdk.join("bin/cc"));
     }
     c
+}
+
+/// Does this program of Rust's work here?
+pub fn has(name: &str) -> bool {
+    tool(name).arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+/// Gets Rust and its helpers, from Rust's own makers, into the user's home. What is there stays.
+pub fn set_up() -> Result<()> {
+    let net = "Check the internet connection, then try again.";
+    let run = |c: &mut Command| match c.output() {
+        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) => Err(Problem::new(format!("Rust could not be set up: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("no reason given")), net)),
+        Err(e) => Err(Problem::new(format!("Rust could not be set up: {e}"), net)),
+    };
+    if !has("rustup") {
+        if has("cargo") {
+            return Err(Problem::new("This Rust did not come from rustup.", "Install rust-analyzer the way Rust was installed."));
+        }
+        let d = tempfile::tempdir().map_err(|e| Problem::new(e.to_string(), "Is the disk full?"))?;
+        let from = format!("https://static.rust-lang.org/rustup/dist/{}-unknown-linux-gnu/rustup-init", std::env::consts::ARCH);
+        for end in ["", ".sha256"] {
+            run(Command::new("curl").args(["-fsSL", "--proto", "=https", "--retry", "3", "-o"]).arg(d.path().join(format!("rustup-init{end}"))).arg(format!("{from}{end}")))?;
+        }
+        let want = fs::read_to_string(d.path().join("rustup-init.sha256")).unwrap_or_default();
+        let got = Command::new("sha256sum").arg(d.path().join("rustup-init")).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+        if want.split_whitespace().next().is_none_or(|w| w.len() != 64 || !got.starts_with(w)) {
+            return Err(Problem::new("The download of Rust was damaged.", net));
+        }
+        run(Command::new("chmod").arg("755").arg(d.path().join("rustup-init")))?;
+        run(Command::new(d.path().join("rustup-init")).args(["-y", "--no-modify-path", "--profile", "minimal", "--default-toolchain", "stable"]))?;
+    } else if !has("cargo") {
+        run(tool("rustup").args(["default", "stable"]))?;
+    }
+    run(tool("rustup").args(["component", "add", "rust-analyzer", "rust-src", "rustfmt"]))
 }
 
 pub struct Project {
@@ -203,10 +280,21 @@ impl Project {
     pub fn build(&self, release: bool, mut tell: impl FnMut(Event)) -> Result<Option<PathBuf>> {
         let mut c = cargo();
         c.args(["build", "--message-format=json"]).current_dir(&self.root).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // Libraries the project brings itself.
+        let own = self.root.join("lib").join(std::env::consts::ARCH);
+        if own.is_dir() {
+            let more = c.get_envs().find(|(k, _)| *k == "LIBRARY_PATH").and_then(|(_, v)| v.map(ToOwned::to_owned)).or_else(|| std::env::var_os("LIBRARY_PATH"));
+            let mut all = own.into_os_string();
+            if let Some(m) = more {
+                all.push(":");
+                all.push(m);
+            }
+            c.env("LIBRARY_PATH", all);
+        }
         if release {
             c.arg("--release");
         }
-        let mut child = c.spawn().map_err(|_| Problem::new("Rust is not installed.", "Install it from https://rustup.rs, then try again."))?;
+        let mut child = c.spawn().map_err(|_| Problem::new("Rust is not installed.", "Set it up with: satchel setup"))?;
         let mut err = child.stderr.take().unwrap();
         let errors = std::thread::spawn(move || {
             let mut s = String::new();
@@ -324,4 +412,17 @@ fn walk(dir: &Path, prefix: &str, out: &mut Vec<Input>) -> Result<()> {
 pub fn key_path() -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config")).join("satchel/developer.key")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_library_is_named() {
+        let notes = [serde_json::json!({"level": "note", "message": " \"cc\" \"-lfoo\""}), serde_json::json!({"level": "note", "message": "rust-lld: error: unable to find library -lfoo\ncollect2: error: ld returned 1 exit status"})];
+        let f = unlinked(&notes);
+        assert_eq!(f.message, "The library foo is missing.");
+        assert!(f.fix.unwrap().contains("libfoo.so"));
+    }
 }

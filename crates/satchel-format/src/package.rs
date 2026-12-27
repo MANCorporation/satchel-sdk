@@ -214,6 +214,26 @@ impl Opened {
         self.header.files.iter().any(|f| f.path == format!("bin/{arch}/app"))
     }
 
+    /// The icon's ending and contents, for showing the file before it is unpacked.
+    pub fn icon(self) -> Result<Option<(&'static str, Vec<u8>)>> {
+        let mut z = zstd::Decoder::with_buffer(self.rest).map_err(|_| damaged("contents"))?;
+        z.window_log_max(27).map_err(|_| damaged("contents"))?;
+        for f in &self.header.files {
+            let kind = match f.path.as_str() {
+                "icon.svg" => "svg",
+                "icon.png" => "png",
+                _ => {
+                    std::io::copy(&mut (&mut z).take(f.size), &mut std::io::sink()).map_err(|_| damaged("contents"))?;
+                    continue;
+                }
+            };
+            let mut b = Vec::new();
+            (&mut z).take(f.size).read_to_end(&mut b).map_err(|_| damaged("contents"))?;
+            return if hex(&Sha256::digest(&b)) == f.sha256 { Ok(Some((kind, b))) } else { Err(damaged(&f.path)) };
+        }
+        Ok(None)
+    }
+
     /// Unpacks into `dest`, which must not exist yet. Programs and libraries for
     /// other processors are checked but not written. On an error nothing stays.
     pub fn unpack(self, dest: &Path, arch: &str) -> Result<Header> {

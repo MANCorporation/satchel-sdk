@@ -97,3 +97,16 @@ fn hosts() {
     assert!(i.covers("api.example.com") && i.covers("A.ORG.") && i.covers("a.b.example.com"));
     assert!(!i.covers("example.com") && !i.covers("badexample.com") && !i.covers(".example.com") && !i.covers("a.org.evil.net"));
 }
+
+#[test]
+fn shortcuts_and_the_rest() {
+    let with = |more: &str| Manifest::from_toml(&format!("{TOML}{more}"));
+    let key = |k: &str| with(&format!("[permissions.shortcuts]\nreason = \"x\"\n[[shortcuts]]\nid = \"a\"\nname = \"A\"\nkeys = \"{k}\"\n"));
+    assert!(key("<Super>t").is_ok() && key("<Ctrl><Alt>F5").is_ok());
+    for k in ["t", "<Shift>t", "<Ctrl>c", "<Super>", "<Super><Super>t", "<Hyper>t", "<Super>t t"] {
+        assert!(key(k).is_err(), "{k}");
+    }
+    assert!(with("[[shortcuts]]\nid = \"a\"\nname = \"A\"\nkeys = \"<Super>t\"\n").is_err());
+    assert!(with("category = \"games\"\nopens = [\"md\"]\n[[actions]]\nid = \"new\"\nname = \"New\"\n").is_ok());
+    assert!(with("category = \"x\"\n").is_err() && with("opens = [\".md\"]\n").is_err() && with("[[actions]]\nid = \"a;b\"\nname = \"New\"\n").is_err());
+}

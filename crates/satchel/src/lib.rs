@@ -22,10 +22,16 @@ use std::io::{IoSliceMut, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
+pub mod bar;
+pub mod camera;
+mod events;
+pub mod sound;
 #[cfg(feature = "ui")]
 pub mod ui;
 #[cfg(feature = "web")]
 pub mod web;
+
+pub use events::{events, next_file, shortcuts, Event};
 
 /// What went wrong, and what to do about it.
 #[derive(Debug, Clone)]
@@ -54,6 +60,22 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Permission {
     Internet,
     Notifications,
+    Microphone,
+    Camera,
+    /// Keys that work everywhere, listed as [[shortcuts]].
+    Shortcuts,
+}
+
+impl Permission {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Internet => "internet",
+            Self::Notifications => "notifications",
+            Self::Microphone => "microphone",
+            Self::Camera => "camera",
+            Self::Shortcuts => "shortcuts",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,11 +125,7 @@ fn call(request: Value) -> Result<(Value, Option<File>)> {
 }
 
 fn permission(call_name: &str, p: Permission) -> Result<Status> {
-    let what = match p {
-        Permission::Internet => "internet",
-        Permission::Notifications => "notifications",
-    };
-    Ok(match call(json!({ "call": call_name, "what": what }))?.0.as_str() {
+    Ok(match call(json!({ "call": call_name, "what": p.name() }))?.0.as_str() {
         Some("allowed") => Status::Allowed,
         Some("denied") => Status::Denied,
         Some("unasked") => Status::Unasked,
@@ -125,7 +143,7 @@ pub fn status(p: Permission) -> Result<Status> {
 pub fn allow(p: Permission) -> Result<bool> {
     match permission("request", p)? {
         Status::Undeclared => {
-            let name = if p == Permission::Internet { "internet" } else { "notifications" };
+            let name = p.name();
             Err(Error::new(format!("The app does not list the permission `{name}`."), format!("Add [permissions.{name}] with a `reason` to satchel.toml.")))
         }
         s => Ok(s == Status::Allowed),
@@ -161,6 +179,11 @@ pub fn save_file(name: &str) -> Result<Option<Picked>> {
 pub fn look() -> Result<(bool, String)> {
     let v = call(json!({ "call": "look" }))?.0;
     Ok((v["dark"] == true, v["accent"].as_str().unwrap_or("blue").to_owned()))
+}
+
+/// Is a Focus mode on? Then keep quiet. Changes come as [`Event::Focus`].
+pub fn focus() -> Result<bool> {
+    Ok(call(json!({ "call": "focus" }))?.0 == true)
 }
 
 /// The app's id from satchel.toml.

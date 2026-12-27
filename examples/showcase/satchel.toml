@@ -1,0 +1,37 @@
+id = "com.example.showcase"
+name = "Showcase"
+version = "1.0"
+developer = "MAN Corporation"
+summary = "Everything a Satchel can do"
+keywords = ["example", "glass"]
+category = "development"
+opens = ["txt", "md"]
+
+[permissions.internet]
+reason = "To ask Wikipedia for a random article"
+hosts = ["en.wikipedia.org"]
+
+[permissions.notifications]
+reason = "To tell you when the timer is done"
+
+[permissions.microphone]
+reason = "To show how loud it is"
+
+[permissions.camera]
+reason = "To show your picture"
+
+[permissions.shortcuts]
+reason = "To start the timer from anywhere"
+
+[[shortcuts]]
+id = "timer"
+name = "Start the timer"
+keys = "<Super><Shift>t"
+
+[[actions]]
+id = "timer"
+name = "Start the Timer"
+
+[[actions]]
+id = "camera"
+name = "Show the Camera"

@@ -11,9 +11,10 @@ default = []
 # satchel::web, a small client for websites and web services
 web = ["dep:ureq"]
 # satchel::ui, windows in MAN's look
-ui = ["dep:gtk", "dep:adw"]
+ui = ["dep:gtk", "dep:adw", "dep:async-channel"]
 
 [dependencies]
+async-channel = { version = "2", optional = true }
 serde_json = "1"
 rustix = { version = "1", features = ["net"] }
 ureq = { version = "3", features = ["json"], optional = true }

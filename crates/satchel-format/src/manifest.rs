@@ -26,6 +26,19 @@ pub struct Manifest {
     /// Words the app is also found by in the launcher.
     #[serde(default)]
     pub keywords: Vec<String>,
+    /// The launcher's group: one of CATEGORIES.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub category: String,
+    /// Kinds of files it opens: endings without the dot, like "md".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opens: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<Action>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shortcuts: Vec<Shortcut>,
+    /// "atelier": not an app of its own but a plugin for Atelier.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub plugin: String,
     #[serde(default)]
     pub permissions: Permissions,
 }
@@ -41,7 +54,13 @@ pub struct Permissions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub internet: Option<Internet>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub notifications: Option<Notifications>,
+    pub notifications: Option<Reason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub microphone: Option<Reason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<Reason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shortcuts: Option<Reason>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -56,9 +75,31 @@ pub struct Internet {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub struct Notifications {
+pub struct Reason {
     pub reason: String,
 }
+
+/// Something the launcher and the icon's menu offer, like "New Note".
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Action {
+    pub id: String,
+    pub name: String,
+}
+
+/// A key that works everywhere while the app is open.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Shortcut {
+    pub id: String,
+    pub name: String,
+    /// Like "<Super><Shift>t".
+    pub keys: String,
+}
+
+/// The launcher's groups.
+pub const CATEGORIES: &[(&str, &str)] =
+    &[("social", "Network;InstantMessaging;"), ("creativity", "Graphics;AudioVideo;"), ("productivity", "Office;"), ("games", "Game;"), ("utilities", "Utility;"), ("development", "Development;")];
 
 /// Text people see in system windows: one line, nothing invisible or reordering.
 fn text(what: &str, s: &str, max: usize, required: bool) -> Result<()> {
@@ -146,11 +187,60 @@ impl Manifest {
             text("permissions.internet.reason", &i.reason, 120, true)?;
             i.hosts.iter().try_for_each(|h| check_host(h))?;
         }
-        if let Some(n) = &self.permissions.notifications {
-            text("permissions.notifications.reason", &n.reason, 120, true)?;
+        let p = &self.permissions;
+        for (name, r) in [("notifications", &p.notifications), ("microphone", &p.microphone), ("camera", &p.camera), ("shortcuts", &p.shortcuts)] {
+            if let Some(r) = r {
+                text(&format!("permissions.{name}.reason"), &r.reason, 120, true)?;
+            }
+        }
+        if !self.category.is_empty() && !CATEGORIES.iter().any(|(c, _)| *c == self.category) {
+            let all: Vec<_> = CATEGORIES.iter().map(|(c, _)| *c).collect();
+            return Err(Problem::new(format!("There is no category {:?}.", self.category), format!("Use one of: {}.", all.join(", "))));
+        }
+        if self.opens.len() > 30 || !self.opens.iter().all(|e| !e.is_empty() && e.len() < 20 && e.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())) {
+            return Err(Problem::new("`opens` is not valid.", "List endings in small letters without the dot, like [\"md\", \"txt\"]."));
+        }
+        if self.actions.len() > 10 || self.shortcuts.len() > 10 {
+            return Err(Problem::new("There are more than 10 actions or shortcuts.", "Keep the most useful ones."));
+        }
+        let names = self.actions.iter().map(|a| (&a.id, &a.name)).chain(self.shortcuts.iter().map(|s| (&s.id, &s.name)));
+        for (id, name) in names {
+            if id.is_empty() || id.len() > 40 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+                return Err(Problem::new(format!("The id {id:?} is not valid."), "Use letters, digits and -, like new-note."));
+            }
+            text("name of an action or shortcut", name, 40, true)?;
+        }
+        for s in &self.shortcuts {
+            check_keys(&s.keys)?;
+        }
+        if !self.shortcuts.is_empty() && p.shortcuts.is_none() {
+            return Err(Problem::new("The app has shortcuts but does not ask for them.", "Add [permissions.shortcuts] with a `reason`."));
+        }
+        if !matches!(self.plugin.as_str(), "" | "atelier") {
+            return Err(Problem::new(format!("There are no plugins for {:?}.", self.plugin), "Use plugin = \"atelier\", or remove the line."));
         }
         Ok(())
     }
+}
+
+/// Typing must stay typing: a global key needs Super, or two of Ctrl, Alt and Shift.
+fn check_keys(keys: &str) -> Result<()> {
+    let bad = |why: &str| Err(Problem::new(format!("The shortcut {keys:?} {why}."), "Write it like \"<Super><Shift>t\" or \"<Ctrl><Alt>F5\"."));
+    let (mut rest, mut mods) = (keys, Vec::new());
+    while let Some((m, r)) = rest.strip_prefix('<').and_then(|r| r.split_once('>')) {
+        if !["Super", "Ctrl", "Alt", "Shift"].contains(&m) || mods.contains(&m) {
+            return bad("is not understood");
+        }
+        mods.push(m);
+        rest = r;
+    }
+    if rest.is_empty() || rest.len() > 20 || !rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return bad("has no key at its end");
+    }
+    if !mods.contains(&"Super") && mods.len() < 2 {
+        return bad("would get in the way of typing");
+    }
+    Ok(())
 }
 
 impl Internet {

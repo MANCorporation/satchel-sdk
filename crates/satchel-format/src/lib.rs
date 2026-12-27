@@ -14,7 +14,7 @@
 mod manifest;
 mod package;
 
-pub use manifest::{check_id, Internet, Manifest, Notifications, Permissions, RESERVED};
+pub use manifest::{check_id, Action, Internet, Manifest, Permissions, Reason, Shortcut, CATEGORIES, RESERVED};
 pub use package::{fingerprint, load_or_create_key, pack, Entry, Header, Input, Opened};
 
 /// What went wrong, and what to do about it.

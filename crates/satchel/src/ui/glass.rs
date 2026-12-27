@@ -68,8 +68,9 @@ pub fn install() {
     }
     let p = gtk::CssProvider::new();
     let man = on_man();
-    p.load_from_string(&if man { format!("{CSS}{NAVY_ON_MAN}") } else { format!("{NAVY}{CSS}") });
-    if !man {
+    let navy = !man && !super::FOLLOWS.get();
+    p.load_from_string(&if navy { format!("{NAVY}{CSS}") } else { format!("{CSS}{NAVY_ON_MAN}") });
+    if navy {
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
     }
     if let Some(d) = gdk::Display::default() {
